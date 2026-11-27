@@ -1132,3 +1132,144 @@ export const BackupModal: React.FC<BackupModalProps> = ({
     </ModalShell>
   );
 };
+
+/* -------------------------------------------------------------------------- */
+/* 8. Change Password Modal                                                   */
+/* -------------------------------------------------------------------------- */
+
+interface ChangePasswordModalProps {
+  onClose: () => void;
+  onSubmit: (payload: {
+    currentPassword: string;
+    newPassword: string;
+  }) => Promise<void>;
+}
+
+export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
+  onClose,
+  onSubmit,
+}) => {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+
+    if (!currentPassword) {
+      setError('Please enter your current password.');
+      return;
+    }
+    if (newPassword.trim().length < 6) {
+      setError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('New password and confirmation do not match.');
+      return;
+    }
+
+    setError('');
+    setSaving(true);
+    try {
+      await onSubmit({ currentPassword, newPassword });
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to update password.'
+      );
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      title="Change Password"
+      subtitle="Update your Fin Tech account password."
+      isBusy={saving}
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label
+            htmlFor="current-password"
+            className="block text-xs font-semibold uppercase tracking-wider text-slate-600"
+          >
+            Current Password
+          </label>
+          <input
+            id="current-password"
+            type="password"
+            autoComplete="current-password"
+            autoFocus
+            value={currentPassword}
+            disabled={saving}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            placeholder="Enter current password"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="new-password"
+            className="block text-xs font-semibold uppercase tracking-wider text-slate-600"
+          >
+            New Password
+          </label>
+          <input
+            id="new-password"
+            type="password"
+            autoComplete="new-password"
+            value={newPassword}
+            disabled={saving}
+            onChange={(e) => setNewPassword(e.target.value)}
+            placeholder="Minimum 6 characters"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="confirm-new-password"
+            className="block text-xs font-semibold uppercase tracking-wider text-slate-600"
+          >
+            Confirm New Password
+          </label>
+          <input
+            id="confirm-new-password"
+            type="password"
+            autoComplete="new-password"
+            value={confirmPassword}
+            disabled={saving}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            placeholder="Re-enter new password"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
+          />
+        </div>
+
+        {error && <p className="text-xs font-medium text-rose-600">{error}</p>}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+          >
+            {saving ? 'Updating...' : 'Update Password'}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+};

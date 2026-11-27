@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import type { InStatement } from '@libsql/client';
+import { requireAuth } from '@/lib/auth';
 import { ensureInitialized, generateId, getDbClient } from '@/lib/db';
 import {
   handleRouteError,
@@ -38,6 +39,7 @@ function asNonEmptyString(val: unknown, fallback?: string): string | null {
 
 export async function POST(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
     const body = await readJsonObject<BackupPayload>(req);

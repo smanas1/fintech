@@ -1,14 +1,16 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import { ArchiveView } from '../components/ArchiveView';
 import { HaolatDetailView } from '../components/HaolatDetailView';
 import { HaolatView } from '../components/HaolatView';
 import { Header, type AppTab } from '../components/Header';
+import { LoginView } from '../components/LoginView';
 import { MobileNav } from '../components/MobileNav';
 import {
   BackupModal,
+  ChangePasswordModal,
   ConfirmModal,
   HaolatEntryModal,
   NewHaolatModal,
@@ -21,6 +23,7 @@ import { RecordsView } from '../components/RecordsView';
 import { Toast, type ToastState, type ToastType } from '../components/Toast';
 import type {
   AppData,
+  AuthUser,
   HaolatEntry,
   HaolatPerson,
   RecordItem,
@@ -41,6 +44,7 @@ type ActiveModal =
     }
   | { kind: 'rename-person'; person: HaolatPerson }
   | { kind: 'backup' }
+  | { kind: 'change-password' }
   | {
       kind: 'confirm';
       title: string;
@@ -52,8 +56,11 @@ type ActiveModal =
   | null;
 
 export default function HomePage() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [user, setUser] = useState<AuthUser | null>(null);
+
   const [data, setData] = useState<AppData>({ records: [], haolats: [] });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -84,37 +91,131 @@ export default function HomePage() {
     };
   }, []);
 
-  const fetchData = useCallback(async (isInitial = false) => {
-    if (isInitial) {
-      setLoading(true);
-    } else {
-      setRefreshing(true);
-    }
-    setLoadError(null);
-    try {
-      const next = await api.getData();
-      setData({
-        records: Array.isArray(next.records) ? next.records : [],
-        haolats: Array.isArray(next.haolats) ? next.haolats : [],
-      });
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Could not load Fin Tech data.';
-      setLoadError(msg);
-      if (!isInitial) {
-        showToast(msg, 'error');
-      }
-    } finally {
+  const resetToLogin = useCallback(
+    (toastMessage?: string, toastType: ToastType = 'error') => {
+      setUser(null);
+      setData({ records: [], haolats: [] });
+      setSelectedRecordId(null);
+      setSelectedPersonId(null);
+      setActiveTab('records');
+      setModal(null);
+      setLoadError(null);
       setLoading(false);
       setRefreshing(false);
-    }
-  }, [showToast]);
+      if (toastMessage) {
+        showToast(toastMessage, toastType);
+      }
+    },
+    [showToast]
+  );
+
+  const handleUnauthorized = useCallback(
+    (err: unknown): boolean => {
+      if (err instanceof ApiError && err.status === 401) {
+        resetToLogin('Session expired. Please sign in again.', 'error');
+        return true;
+      }
+      return false;
+    },
+    [resetToLogin]
+  );
+
+  const fetchData = useCallback(
+    async (isInitial = false) => {
+      if (isInitial) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+      setLoadError(null);
+      try {
+        const next = await api.getData();
+        setData({
+          records: Array.isArray(next.records) ? next.records : [],
+          haolats: Array.isArray(next.haolats) ? next.haolats : [],
+        });
+      } catch (err) {
+        if (handleUnauthorized(err)) {
+          return;
+        }
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Could not load Fin Tech data.';
+        setLoadError(msg);
+        if (!isInitial) {
+          showToast(msg, 'error');
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [handleUnauthorized, showToast]
+  );
 
   useEffect(() => {
-    void fetchData(true);
-  }, [fetchData]);
+    let cancelled = false;
+
+    const checkSession = async () => {
+      setAuthChecking(true);
+      try {
+        const session = await api.getMe();
+        if (cancelled) return;
+        if (session.authenticated && session.user) {
+          setUser(session.user);
+          await fetchData(true);
+        } else {
+          setUser(null);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setUser(null);
+        if (!(err instanceof ApiError && err.status === 401)) {
+          showToast(
+            err instanceof Error
+              ? err.message
+              : 'Could not verify session.',
+            'error'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setAuthChecking(false);
+        }
+      }
+    };
+
+    void checkSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchData, showToast]);
+
+  const handleLogin = async (payload: {
+    username: string;
+    password: string;
+  }) => {
+    const res = await api.login(payload);
+    if (!res.authenticated || !res.user) {
+      throw new Error('Authentication failed.');
+    }
+    setUser(res.user);
+    setSelectedRecordId(null);
+    setSelectedPersonId(null);
+    setActiveTab('records');
+    showToast(`Welcome back, ${res.user.username}`);
+    await fetchData(true);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Clear local session state even if request fails
+    }
+    resetToLogin('Signed out', 'info');
+  };
 
   const activeRecords = useMemo(
     () => data.records.filter((r) => !r.archived),
@@ -158,6 +259,15 @@ export default function HomePage() {
   /* Action Handlers                                                          */
   /* ------------------------------------------------------------------------ */
 
+  const runWithAuthCheck = async (fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (err) {
+      if (handleUnauthorized(err)) return;
+      throw err;
+    }
+  };
+
   const promptArchiveRecord = (record: RecordItem) => {
     setModal({
       kind: 'confirm',
@@ -165,13 +275,14 @@ export default function HomePage() {
       message: `"${record.name}" will move to the Archive tab. You can restore it anytime.`,
       confirmLabel: 'Archive Record',
       tone: 'warning',
-      action: async () => {
-        await api.updateRecord({ id: record.id, archived: true });
-        await fetchData(false);
-        if (selectedRecordId === record.id) setSelectedRecordId(null);
-        setModal(null);
-        showToast(`Archived "${record.name}"`);
-      },
+      action: () =>
+        runWithAuthCheck(async () => {
+          await api.updateRecord({ id: record.id, archived: true });
+          await fetchData(false);
+          if (selectedRecordId === record.id) setSelectedRecordId(null);
+          setModal(null);
+          showToast(`Archived "${record.name}"`);
+        }),
     });
   };
 
@@ -182,13 +293,14 @@ export default function HomePage() {
       message: `This will permanently delete "${record.name}" and all ${record.transactions.length} transactions inside it. This action cannot be undone.`,
       confirmLabel: 'Delete Forever',
       tone: 'danger',
-      action: async () => {
-        await api.deleteRecord(record.id);
-        await fetchData(false);
-        if (selectedRecordId === record.id) setSelectedRecordId(null);
-        setModal(null);
-        showToast(`Deleted "${record.name}"`);
-      },
+      action: () =>
+        runWithAuthCheck(async () => {
+          await api.deleteRecord(record.id);
+          await fetchData(false);
+          if (selectedRecordId === record.id) setSelectedRecordId(null);
+          setModal(null);
+          showToast(`Deleted "${record.name}"`);
+        }),
     });
   };
 
@@ -199,12 +311,13 @@ export default function HomePage() {
       message: `Remove "${tx.name}" from this ledger?`,
       confirmLabel: 'Delete',
       tone: 'danger',
-      action: async () => {
-        await api.deleteTransaction(tx.id);
-        await fetchData(false);
-        setModal(null);
-        showToast(`Deleted "${tx.name}"`);
-      },
+      action: () =>
+        runWithAuthCheck(async () => {
+          await api.deleteTransaction(tx.id);
+          await fetchData(false);
+          setModal(null);
+          showToast(`Deleted "${tx.name}"`);
+        }),
     });
   };
 
@@ -215,13 +328,14 @@ export default function HomePage() {
       message: `Move "${person.personName}" to Archive? You can restore this ledger later.`,
       confirmLabel: 'Archive',
       tone: 'warning',
-      action: async () => {
-        await api.updateHaolat({ id: person.id, archived: true });
-        await fetchData(false);
-        if (selectedPersonId === person.id) setSelectedPersonId(null);
-        setModal(null);
-        showToast(`Archived "${person.personName}"`);
-      },
+      action: () =>
+        runWithAuthCheck(async () => {
+          await api.updateHaolat({ id: person.id, archived: true });
+          await fetchData(false);
+          if (selectedPersonId === person.id) setSelectedPersonId(null);
+          setModal(null);
+          showToast(`Archived "${person.personName}"`);
+        }),
     });
   };
 
@@ -232,13 +346,14 @@ export default function HomePage() {
       message: `This will permanently delete "${person.personName}" and all ${person.entries.length} haolat entries.`,
       confirmLabel: 'Delete Forever',
       tone: 'danger',
-      action: async () => {
-        await api.deleteHaolat(person.id);
-        await fetchData(false);
-        if (selectedPersonId === person.id) setSelectedPersonId(null);
-        setModal(null);
-        showToast(`Deleted "${person.personName}"`);
-      },
+      action: () =>
+        runWithAuthCheck(async () => {
+          await api.deleteHaolat(person.id);
+          await fetchData(false);
+          if (selectedPersonId === person.id) setSelectedPersonId(null);
+          setModal(null);
+          showToast(`Deleted "${person.personName}"`);
+        }),
     });
   };
 
@@ -249,12 +364,13 @@ export default function HomePage() {
       message: 'Remove this entry from the haolat history?',
       confirmLabel: 'Delete',
       tone: 'danger',
-      action: async () => {
-        await api.deleteHaolatEntry(entry.id);
-        await fetchData(false);
-        setModal(null);
-        showToast('Entry deleted');
-      },
+      action: () =>
+        runWithAuthCheck(async () => {
+          await api.deleteHaolatEntry(entry.id);
+          await fetchData(false);
+          setModal(null);
+          showToast('Entry deleted');
+        }),
     });
   };
 
@@ -264,6 +380,7 @@ export default function HomePage() {
       await fetchData(false);
       showToast(`Restored "${record.name}"`);
     } catch (err) {
+      if (handleUnauthorized(err)) return;
       showToast(
         err instanceof Error ? err.message : 'Could not restore record.',
         'error'
@@ -277,6 +394,7 @@ export default function HomePage() {
       await fetchData(false);
       showToast(`Restored "${person.personName}"`);
     } catch (err) {
+      if (handleUnauthorized(err)) return;
       showToast(
         err instanceof Error ? err.message : 'Could not restore haolat.',
         'error'
@@ -289,7 +407,7 @@ export default function HomePage() {
   /* ------------------------------------------------------------------------ */
 
   const fabConfig = useMemo(() => {
-    if (loading) return null;
+    if (loading || !user) return null;
     if (activeTab === 'records') {
       if (selectedRecord && !selectedRecord.archived) {
         return {
@@ -321,7 +439,41 @@ export default function HomePage() {
       };
     }
     return null;
-  }, [activeTab, loading, selectedPerson, selectedRecord]);
+  }, [activeTab, loading, selectedPerson, selectedRecord, user]);
+
+  /* ------------------------------------------------------------------------ */
+  /* Auth Gate                                                                */
+  /* ------------------------------------------------------------------------ */
+
+  if (authChecking) {
+    return (
+      <div
+        aria-label="Checking Fin Tech session"
+        className="flex min-h-screen items-center justify-center bg-slate-50 px-4"
+      >
+        <div className="w-full max-w-sm space-y-4 rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
+          <div className="mx-auto h-14 w-14 animate-pulse rounded-2xl bg-indigo-100" />
+          <div className="mx-auto h-5 w-32 animate-pulse rounded-lg bg-slate-200" />
+          <div className="mx-auto h-3 w-44 animate-pulse rounded-lg bg-slate-100" />
+          <div className="space-y-3 pt-2">
+            <div className="h-10 animate-pulse rounded-xl bg-slate-100" />
+            <div className="h-10 animate-pulse rounded-xl bg-slate-100" />
+            <div className="h-10 animate-pulse rounded-xl bg-indigo-100" />
+          </div>
+        </div>
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <>
+        <LoginView onLogin={handleLogin} />
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-24 sm:pb-12">
@@ -329,9 +481,12 @@ export default function HomePage() {
         activeTab={activeTab}
         archiveCount={archiveCount}
         isRefreshing={refreshing}
+        username={user.username}
         onSelectTab={handleSelectTab}
         onOpenBackup={() => setModal({ kind: 'backup' })}
         onRefresh={() => void fetchData(false)}
+        onOpenChangePassword={() => setModal({ kind: 'change-password' })}
+        onLogout={() => void handleLogout()}
       />
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
@@ -519,20 +674,22 @@ export default function HomePage() {
         <RecordModal
           mode="create"
           onClose={() => setModal(null)}
-          onSubmit={async (name) => {
-            const created = await api.createRecord({ name });
-            setData((prev) => ({
-              ...prev,
-              records: [
-                created,
-                ...prev.records.filter((r) => r.id !== created.id),
-              ],
-            }));
-            setSelectedRecordId(null);
-            setModal(null);
-            showToast(`Created "${name}"`);
-            await fetchData(false);
-          }}
+          onSubmit={(name) =>
+            runWithAuthCheck(async () => {
+              const created = await api.createRecord({ name });
+              setData((prev) => ({
+                ...prev,
+                records: [
+                  created,
+                  ...prev.records.filter((r) => r.id !== created.id),
+                ],
+              }));
+              setSelectedRecordId(null);
+              setModal(null);
+              showToast(`Created "${name}"`);
+              await fetchData(false);
+            })
+          }
         />
       )}
 
@@ -541,27 +698,31 @@ export default function HomePage() {
           mode="rename"
           initialName={modal.record.name}
           onClose={() => setModal(null)}
-          onSubmit={async (name) => {
-            await api.updateRecord({ id: modal.record.id, name });
-            await fetchData(false);
-            setModal(null);
-            showToast(`Renamed to "${name}"`);
-          }}
+          onSubmit={(name) =>
+            runWithAuthCheck(async () => {
+              await api.updateRecord({ id: modal.record.id, name });
+              await fetchData(false);
+              setModal(null);
+              showToast(`Renamed to "${name}"`);
+            })
+          }
         />
       )}
 
       {modal?.kind === 'add-tx' && (
         <TransactionModal
           onClose={() => setModal(null)}
-          onSubmit={async (payload) => {
-            await api.createTransaction({
-              recordId: modal.recordId,
-              ...payload,
-            });
-            await fetchData(false);
-            setModal(null);
-            showToast(`Added "${payload.name}"`);
-          }}
+          onSubmit={(payload) =>
+            runWithAuthCheck(async () => {
+              await api.createTransaction({
+                recordId: modal.recordId,
+                ...payload,
+              });
+              await fetchData(false);
+              setModal(null);
+              showToast(`Added "${payload.name}"`);
+            })
+          }
         />
       )}
 
@@ -569,15 +730,17 @@ export default function HomePage() {
         <TransactionModal
           initialTx={modal.tx}
           onClose={() => setModal(null)}
-          onSubmit={async (payload) => {
-            await api.updateTransaction({
-              id: modal.tx.id,
-              ...payload,
-            });
-            await fetchData(false);
-            setModal(null);
-            showToast(`Updated "${payload.name}"`);
-          }}
+          onSubmit={(payload) =>
+            runWithAuthCheck(async () => {
+              await api.updateTransaction({
+                id: modal.tx.id,
+                ...payload,
+              });
+              await fetchData(false);
+              setModal(null);
+              showToast(`Updated "${payload.name}"`);
+            })
+          }
         />
       )}
 
@@ -585,17 +748,19 @@ export default function HomePage() {
         <NewHaolatModal
           existingPeople={data.haolats}
           onClose={() => setModal(null)}
-          onSubmit={async (payload) => {
-            const res = await api.createHaolat(payload);
-            await fetchData(false);
-            setSelectedPersonId(null);
-            setModal(null);
-            showToast(
-              res.merged
-                ? `Merged entry into ${payload.personName}'s ledger`
-                : `Added haolat for ${payload.personName}`
-            );
-          }}
+          onSubmit={(payload) =>
+            runWithAuthCheck(async () => {
+              const res = await api.createHaolat(payload);
+              await fetchData(false);
+              setSelectedPersonId(null);
+              setModal(null);
+              showToast(
+                res.merged
+                  ? `Merged entry into ${payload.personName}'s ledger`
+                  : `Added haolat for ${payload.personName}`
+              );
+            })
+          }
         />
       )}
 
@@ -605,23 +770,25 @@ export default function HomePage() {
           person={modal.person}
           initialEntry={modal.entry}
           onClose={() => setModal(null)}
-          onSubmit={async (payload) => {
-            if (modal.mode === 'edit' && modal.entry) {
-              await api.updateHaolatEntry({
-                id: modal.entry.id,
-                ...payload,
-              });
-              showToast('Haolat entry updated');
-            } else {
-              await api.createHaolatEntry({
-                personId: modal.person.id,
-                ...payload,
-              });
-              showToast('Haolat entry added');
-            }
-            await fetchData(false);
-            setModal(null);
-          }}
+          onSubmit={(payload) =>
+            runWithAuthCheck(async () => {
+              if (modal.mode === 'edit' && modal.entry) {
+                await api.updateHaolatEntry({
+                  id: modal.entry.id,
+                  ...payload,
+                });
+                showToast('Haolat entry updated');
+              } else {
+                await api.createHaolatEntry({
+                  personId: modal.person.id,
+                  ...payload,
+                });
+                showToast('Haolat entry added');
+              }
+              await fetchData(false);
+              setModal(null);
+            })
+          }
         />
       )}
 
@@ -629,12 +796,14 @@ export default function HomePage() {
         <RenamePersonModal
           initialName={modal.person.personName}
           onClose={() => setModal(null)}
-          onSubmit={async (personName) => {
-            await api.updateHaolat({ id: modal.person.id, personName });
-            await fetchData(false);
-            setModal(null);
-            showToast(`Renamed to "${personName}"`);
-          }}
+          onSubmit={(personName) =>
+            runWithAuthCheck(async () => {
+              await api.updateHaolat({ id: modal.person.id, personName });
+              await fetchData(false);
+              setModal(null);
+              showToast(`Renamed to "${personName}"`);
+            })
+          }
         />
       )}
 
@@ -654,14 +823,29 @@ export default function HomePage() {
           records={data.records}
           haolats={data.haolats}
           onClose={() => setModal(null)}
-          onRestore={async (payload) => {
-            await api.restoreBackup(payload);
-            await fetchData(false);
-            setSelectedRecordId(null);
-            setSelectedPersonId(null);
-            setModal(null);
-            showToast('Backup restored successfully');
-          }}
+          onRestore={(payload) =>
+            runWithAuthCheck(async () => {
+              await api.restoreBackup(payload);
+              await fetchData(false);
+              setSelectedRecordId(null);
+              setSelectedPersonId(null);
+              setModal(null);
+              showToast('Backup restored successfully');
+            })
+          }
+        />
+      )}
+
+      {modal?.kind === 'change-password' && (
+        <ChangePasswordModal
+          onClose={() => setModal(null)}
+          onSubmit={(payload) =>
+            runWithAuthCheck(async () => {
+              await api.changePassword(payload);
+              setModal(null);
+              showToast('Password updated');
+            })
+          }
         />
       )}
 

@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { requireAuth } from '@/lib/auth';
 import { ensureInitialized, generateId, getDbClient } from '@/lib/db';
 import {
   handleRouteError,
@@ -27,6 +28,7 @@ interface DeleteRecordBody {
 
 export async function POST(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
     const body = await readJsonObject<CreateRecordBody>(req);
@@ -59,6 +61,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
     const body = await readJsonObject<UpdateRecordBody>(req);
@@ -109,6 +112,7 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
 

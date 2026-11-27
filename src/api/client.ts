@@ -1,5 +1,6 @@
 import type {
   AppData,
+  AuthSessionResponse,
   HaolatEntry,
   HaolatEntryKind,
   HaolatPerson,
@@ -25,6 +26,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
   const res = await fetch(url, {
     cache: 'no-store',
+    credentials: 'same-origin',
     ...init,
     headers,
   });
@@ -52,6 +54,36 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  getMe(): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>('/api/auth/me');
+  },
+
+  login(payload: {
+    username: string;
+    password: string;
+  }): Promise<AuthSessionResponse> {
+    return request<AuthSessionResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  logout(): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    });
+  },
+
+  changePassword(payload: {
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getData(): Promise<AppData> {
     return request<AppData>('/api/data');
   },

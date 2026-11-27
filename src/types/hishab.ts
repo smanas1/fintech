@@ -40,3 +40,13 @@ export interface AppData {
   records: RecordItem[];
   haolats: HaolatPerson[];
 }
+
+export interface AuthUser {
+  id: string;
+  username: string;
+}
+
+export interface AuthSessionResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+}

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createClient, type Client, type InStatement } from '@libsql/client';
+import { hashPassword } from '@/lib/auth';
 import type {
   AppData,
   HaolatEntry,
@@ -9,6 +10,10 @@ import type {
   TransactionItem,
   TransactionType,
 } from '@/types/hishab';
+
+const DEFAULT_OWNER_USERNAME = 'smanas';
+const DEFAULT_OWNER_PASSWORD_HASH =
+  '09d08e3cb2c21be05467cdd2be837cbc:4319e6267550024e472fdb28a0c819e9c8e050fd938c87149b48478ef5beb533e4e48063ae4b73087bd968e6bc21f763aabfba54e62cc3c262d79016b7fa1e73';
 
 let cachedClient: Client | null = null;
 let cachedConfigKey = '';
@@ -87,11 +92,71 @@ async function runInitialization(): Promise<void> {
         note TEXT NOT NULL DEFAULT '',
         FOREIGN KEY(person_id) REFERENCES haolats(id) ON DELETE CASCADE
       )`,
+      `CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
       'CREATE INDEX IF NOT EXISTS idx_transactions_record_id ON transactions(record_id)',
       'CREATE INDEX IF NOT EXISTS idx_haolat_entries_person_id ON haolat_entries(person_id)',
     ],
     'write'
   );
+
+  await seedInitialData(client);
+  await seedInitialUser(client);
+}
+
+async function seedInitialUser(client: Client): Promise<void> {
+  const authMetaRes = await client.execute({
+    sql: 'SELECT value FROM app_meta WHERE key = ?',
+    args: ['auth_seeded_v1'],
+  });
+  if (authMetaRes.rows.length > 0) {
+    return;
+  }
+
+  const usersCountRes = await client.execute(
+    'SELECT COUNT(*) AS cnt FROM users'
+  );
+  const usersCount = Number(usersCountRes.rows[0]?.cnt ?? 0);
+
+  if (usersCount > 0) {
+    await client.execute({
+      sql: 'INSERT OR IGNORE INTO app_meta (key, value) VALUES (?, ?)',
+      args: ['auth_seeded_v1', '1'],
+    });
+    return;
+  }
+
+  const envUsername = process.env.AUTH_INIT_USERNAME?.trim();
+  const envPassword = process.env.AUTH_INIT_PASSWORD?.trim();
+
+  const username =
+    envUsername && envPassword ? envUsername : DEFAULT_OWNER_USERNAME;
+  const passwordHash =
+    envUsername && envPassword
+      ? hashPassword(envPassword)
+      : DEFAULT_OWNER_PASSWORD_HASH;
+  const nowIso = new Date().toISOString();
+
+  await client.batch(
+    [
+      {
+        sql: 'INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)',
+        args: ['usr_seed_owner', username, passwordHash, nowIso],
+      },
+      {
+        sql: 'INSERT OR IGNORE INTO app_meta (key, value) VALUES (?, ?)',
+        args: ['auth_seeded_v1', '1'],
+      },
+    ],
+    'write'
+  );
+}
+
+async function seedInitialData(client: Client): Promise<void> {
 
   const metaRes = await client.execute({
     sql: 'SELECT value FROM app_meta WHERE key = ?',

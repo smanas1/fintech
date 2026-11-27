@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { requireAuth } from '@/lib/auth';
 import { ensureInitialized, generateId, getDbClient } from '@/lib/db';
 import {
   handleRouteError,
@@ -38,6 +39,7 @@ function isValidTransactionType(val: unknown): val is TransactionType {
 
 export async function POST(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
     const body = await readJsonObject<CreateTransactionBody>(req);
@@ -90,6 +92,7 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
     const body = await readJsonObject<UpdateTransactionBody>(req);
@@ -154,6 +157,7 @@ export async function PATCH(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    await requireAuth(req);
     await ensureInitialized();
     const client = getDbClient();
 
