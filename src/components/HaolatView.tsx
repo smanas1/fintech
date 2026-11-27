@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useMemo, useState } from 'react';
 import type { HaolatPerson } from '../types/hishab';
 import {

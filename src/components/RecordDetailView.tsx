@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useMemo, useState } from 'react';
 import type { RecordItem, TransactionItem, TransactionType } from '../types/hishab';
 import { formatBDT, formatDateWithDay, getRecordStats } from '../utils/format';

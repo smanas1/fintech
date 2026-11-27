@@ -1,21 +1,16 @@
+import { NextRequest } from 'next/server';
 import type { InStatement } from '@libsql/client';
+import { ensureInitialized, generateId, getDbClient } from '@/lib/db';
 import {
-  ensureInitialized,
-  generateId,
-  getDbClient,
-  type HaolatEntryKind,
-  type TransactionType,
-} from './_lib/db';
-import {
-  handleApiError,
-  handleOptions,
+  handleRouteError,
   HttpError,
-  methodNotAllowed,
-  readJsonBody,
-  sendJson,
-  type ApiRequest,
-  type ApiResponse,
-} from './_lib/http';
+  jsonNoStore,
+  readJsonObject,
+} from '@/lib/api-http';
+import type { HaolatEntryKind, TransactionType } from '@/types/hishab';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
 
 const VALID_TX_TYPES: ReadonlySet<TransactionType> = new Set([
   'income',
@@ -41,21 +36,11 @@ function asNonEmptyString(val: unknown, fallback?: string): string | null {
   return fallback ?? null;
 }
 
-export default async function handler(
-  req: ApiRequest,
-  res: ApiResponse
-): Promise<void> {
-  if (handleOptions(req, res)) return;
-
-  if (req.method !== 'POST') {
-    methodNotAllowed(res, ['POST']);
-    return;
-  }
-
+export async function POST(req: NextRequest) {
   try {
     await ensureInitialized();
     const client = getDbClient();
-    const body = await readJsonBody<BackupPayload>(req);
+    const body = await readJsonObject<BackupPayload>(req);
 
     if (!Array.isArray(body.records) || !Array.isArray(body.haolats)) {
       throw new HttpError(
@@ -216,8 +201,8 @@ export default async function handler(
 
     await client.batch(statements, 'write');
 
-    sendJson(res, 200, { ok: true });
+    return jsonNoStore({ ok: true }, 200);
   } catch (err) {
-    handleApiError(res, err);
+    return handleRouteError(err);
   }
 }

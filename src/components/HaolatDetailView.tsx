@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useMemo } from 'react';
 import type { HaolatEntry, HaolatPerson } from '../types/hishab';
 import {

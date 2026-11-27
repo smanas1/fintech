@@ -1,10 +1,12 @@
+'use client';
+
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api/client';
-import { ArchiveView } from './components/ArchiveView';
-import { HaolatDetailView } from './components/HaolatDetailView';
-import { HaolatView } from './components/HaolatView';
-import { Header, type AppTab } from './components/Header';
-import { MobileNav } from './components/MobileNav';
+import { api } from '../api/client';
+import { ArchiveView } from '../components/ArchiveView';
+import { HaolatDetailView } from '../components/HaolatDetailView';
+import { HaolatView } from '../components/HaolatView';
+import { Header, type AppTab } from '../components/Header';
+import { MobileNav } from '../components/MobileNav';
 import {
   BackupModal,
   ConfirmModal,
@@ -13,17 +15,17 @@ import {
   RecordModal,
   RenamePersonModal,
   TransactionModal,
-} from './components/Modals';
-import { RecordDetailView } from './components/RecordDetailView';
-import { RecordsView } from './components/RecordsView';
-import { Toast, type ToastState, type ToastType } from './components/Toast';
+} from '../components/Modals';
+import { RecordDetailView } from '../components/RecordDetailView';
+import { RecordsView } from '../components/RecordsView';
+import { Toast, type ToastState, type ToastType } from '../components/Toast';
 import type {
   AppData,
   HaolatEntry,
   HaolatPerson,
   RecordItem,
   TransactionItem,
-} from './types/hishab';
+} from '../types/hishab';
 
 type ActiveModal =
   | { kind: 'create-record' }
@@ -49,7 +51,7 @@ type ActiveModal =
     }
   | null;
 
-export function App() {
+export default function HomePage() {
   const [data, setData] = useState<AppData>({ records: [], haolats: [] });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -667,5 +669,3 @@ export function App() {
     </div>
   );
 }
-
-export default App;

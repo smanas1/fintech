@@ -1,3 +1,5 @@
+'use client';
+
 import React from 'react';
 import type { RecordItem } from '../types/hishab';
 import { formatBDT, formatDateWithDay, getRecordStats } from '../utils/format';
